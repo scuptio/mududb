@@ -16,6 +16,7 @@ use super::machine::{DataStreamMachine, TX_DECISION_STREAM};
 use super::tx_machine::TxDecisionMachine;
 use super::{data_stream_id, DATA_STREAM_KIND, TX_DECISION_KIND};
 use crate::background;
+use crate::consensus_gone;
 use crate::log_stream::{
     AdapterCapabilities, ApplyOutcome, DurableStreamLog, GenericReplicationGroup,
     LoggedStreamAdapter, ReplicatedStreamRegistry, SharedGroup, StreamAdapter,
@@ -659,7 +660,7 @@ pub(super) async fn run_apply_driver(
         loop {
             match service.group().catch_up_missing().await {
                 Ok(_) => {}
-                Err(error) if *stop.borrow() => {
+                Err(error) if consensus_gone(&stop, &error) => {
                     trace!("data apply driver exits during shutdown: {}", error);
                     return Ok(());
                 }
@@ -670,7 +671,7 @@ pub(super) async fn run_apply_driver(
             }
             let state = match service.registry().refresh().await {
                 Ok(state) => state,
-                Err(error) if *stop.borrow() => {
+                Err(error) if consensus_gone(&stop, &error) => {
                     trace!("data apply driver exits during shutdown: {}", error);
                     return Ok(());
                 }
@@ -691,7 +692,7 @@ pub(super) async fn run_apply_driver(
             // convergence re-applies whatever the shutdown interrupted.
             let outcomes = match scheduler.apply_round(&state).await {
                 Ok(outcomes) => outcomes,
-                Err(error) if *stop.borrow() => {
+                Err(error) if consensus_gone(&stop, &error) => {
                     trace!("data apply driver exits during shutdown: {}", error);
                     return Ok(());
                 }
