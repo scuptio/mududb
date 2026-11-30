@@ -712,7 +712,7 @@ async fn run_apply_driver(inner: Arc<ControlPlaneInner>) -> RS<()> {
             // (invariant C4: progress is never applied without its bytes).
             match inner.group.catch_up_missing().await {
                 Ok(_) => {}
-                Err(error) if *stop.borrow() => {
+                Err(error) if crate::consensus_gone(&stop, &error) => {
                     trace!("control apply driver exits during shutdown: {}", error);
                     return Ok(());
                 }
@@ -724,13 +724,21 @@ async fn run_apply_driver(inner: Arc<ControlPlaneInner>) -> RS<()> {
             let state = match inner.registry.refresh().await {
                 Ok(state) => state,
                 // A Raft error while stopping is a clean shutdown.
-                Err(error) if *stop.borrow() => {
+                Err(error) if crate::consensus_gone(&stop, &error) => {
                     trace!("control apply driver exits during shutdown: {}", error);
                     return Ok(());
                 }
                 Err(error) => return Err(error),
             };
-            let outcomes = inner.scheduler.apply_round(&state).await?;
+            let outcomes = match inner.scheduler.apply_round(&state).await {
+                Ok(outcomes) => outcomes,
+                // A Raft error while stopping is a clean shutdown.
+                Err(error) if crate::consensus_gone(&stop, &error) => {
+                    trace!("control apply driver exits during shutdown: {}", error);
+                    return Ok(());
+                }
+                Err(error) => return Err(error),
+            };
             let mut progressed = false;
             for (stream, outcome) in outcomes {
                 match outcome {

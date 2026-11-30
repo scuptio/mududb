@@ -392,6 +392,17 @@ pub fn note_gc_race_detected() {
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Shutdown is the only path that stops the consensus driver, so a
+/// channel-closed error from a consensus completion means the node is going
+/// down: the apply driver exits quietly instead of failing the server over a
+/// stop-ordering race between the planes sharing the group.
+pub(crate) fn consensus_gone(
+    stop: &mudu_sys::tokio::sync::watch::Receiver<bool>,
+    error: &mudu::error::MuduError,
+) -> bool {
+    *stop.borrow() || error.ec() == mudu::error::ErrorCode::ChannelClosed
+}
+
 /// Registry of per-server raft groups: the raft handle and its shared
 /// state, keyed by server instance id.
 type RaftRegistry = HashMap<ServerInstanceId, (Arc<RaftHandle>, Arc<RaftShare>)>;
